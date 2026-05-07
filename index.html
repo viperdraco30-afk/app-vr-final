@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>DRACO DESIGN — STL Viewer</title>
+    <script src="https://aframe.io/releases/1.4.0/aframe.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/gh/c-frame/aframe-extras@7.2.0/dist/aframe-extras.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.137.0/examples/js/loaders/STLLoader.js"></script>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@300;500;700&display=swap" rel="stylesheet">
+
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        :root {
+            --bg: #020608;
+            --panel: rgba(2, 10, 18, 0.88);
+            --border: #00e5ff;
+            --accent: #00e5ff;
+            --accent2: #ff3cac;
+            --text: #c8f0f5;
+            --text-dim: #5a8a90;
+            --glow: 0 0 12px rgba(0,229,255,0.4);
+            --glow2: 0 0 12px rgba(255,60,172,0.4);
+            --radius: 4px;
+        }
+        .light-theme {
+            --bg: #eef4f5;
+            --panel: rgba(230,242,245,0.92);
+            --border: #0077aa;
+            --accent: #0077aa;
+            --accent2: #cc0077;
+            --text: #112233;
+            --text-dim: #557788;
+            --glow: 0 0 10px rgba(0,119,170,0.3);
+        }
+
+        body { background: var(--bg); overflow: hidden; font-family: 'Share Tech Mono', monospace; }
+
+        /* ── TOGGLE BUTTON ── */
+        #menuToggle {
+            position: fixed; top: 16px; left: 16px; z-index: 3000;
+            width: 44px; height: 44px;
+            background: var(--panel); border: 1px solid var(--border);
+            color: var(--accent); cursor: pointer; border-radius: var(--radius);
+            display: flex; align-items: center; justify-content: center;
+            box-shadow: var(--glow); transition: background .2s, color .2s;
+            font-size: 20px; backdrop-filter: blur(8px);
+        }
+        #menuToggle:hover { background: var(--accent); color: #000; }
+
+        /* ── PANEL ── */
+        #ui-panel {
+            position: fixed; top: 16px; left: 68px; z-index: 2000;
+            width: 280px;
+            max-height: calc(100vh - 32px);
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--glow);
+            color: var(--text);
+            backdrop-filter: blur(12px);
+            transition: opacity .3s, transform .3s;
+            overflow: hidden;
+            display: flex; flex-direction: column;
+        }
+        #ui-panel.hidden { opacity: 0; pointer-events: none; transform: translateX(-20px); }
+        .panel-body {
+            padding: 12px 14px;
+            display: flex; flex-direction: column; gap: 12px;
+            overflow-y: auto; overflow-x: hidden;
+            flex: 1;
+            scrollbar-width: thin;
+            scrollbar-color: var(--accent) transparent;
+        }
+        .panel-body::-webkit-scrollbar { width: 4px; }
+        .panel-body::-webkit-scrollbar-track { background: transparent; }
+        .panel-body::-webkit-scrollbar-thumb { background: var(--accent); border-radius: 2px; }
+
+        /* ── PANEL HEADER ── */
+        .panel-header {
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--border);
+            display: flex; align-items: center; gap: 10px;
+            flex-shrink: 0;
+        }
+        .panel-header svg { flex-shrink: 0; }
+        .panel-title { font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 13px; letter-spacing: 3px; color: var(--accent); }
+        .panel-sub { font-size: 9px; color: var(--text-dim); letter-spacing: 2px; }
+
+        /* ── COLOR SWATCHES ── */
+        .color-swatches { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+        .swatch {
+            width: 24px; height: 24px; border-radius: 3px; cursor: pointer;
+            border: 2px solid transparent; transition: .15s; flex-shrink: 0;
+        }
+        .swatch:hover { transform: scale(1.2); border-color: rgba(255,255,255,0.5); }
+        .swatch.active { border-color: #fff; transform: scale(1.15); }
+
+        /* ── VOICE CONTROL ── */
+        #voiceBtn {
+            width: 100%; padding: 9px;
+            background: transparent; border: 1px solid #7c3aed;
+            color: #a78bfa; cursor: pointer; border-radius: var(--radius);
+            font-family: 'Share Tech Mono', monospace; font-size: 10px; letter-spacing: 1.5px;
+            transition: .2s; display: flex; align-items: center; justify-content: center; gap: 8px;
+        }
+        #voiceBtn:hover { background: #7c3aed; color: #fff; }
+        #voiceBtn.listening {
+            border-color: #f87171; color: #f87171;
+            animation: voicePulse 1s infinite;
+        }
+        #voiceBtn.listening:hover { background: #f87171; color: #fff; }
+        @keyframes voicePulse {
+            0%,100% { box-shadow: 0 0 0 0 rgba(248,113,113,0.4); }
+            50% { box-shadow: 0 0 0 6px rgba(248,113,113,0); }
+        }
+        #voiceLog {
+            font-size: 9px; color: #a78bfa; text-align: center;
+            margin-top: 5px; min-height: 14px; letter-spacing: 1px;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .voice-cmds {
+            font-size: 9px; color: var(--text-dim); line-height: 1.7;
+            margin-top: 4px;
+        }
+        .voice-cmds span { color: var(--accent); }
+
+        /* STATUS */
+        #status {
+            font-size: 9px; color: var(--text-dim); text-align: center;
+            padding: 6px 14px 10px; letter-spacing: 1px; flex-shrink: 0;
+        }
+
+
+            font-size: 9px; letter-spacing: 2.5px; color: var(--text-dim);
+            margin-bottom: 6px; text-transform: uppercase;
+        }
+
+        /* FILE LOAD */
+        #loadBtn {
+            width: 100%; padding: 9px;
+            background: transparent; border: 1px dashed var(--accent);
+            color: var(--accent); cursor: pointer; border-radius: var(--radius);
+            font-family: 'Share Tech Mono', monospace; font-size: 11px; letter-spacing: 1.5px;
+            transition: .2s; display: flex; align-items: center; justify-content: center; gap: 8px;
+        }
+        #loadBtn:hover { background: var(--accent); color: #000; }
+        #loadBtn.loaded { border-style: solid; border-color: #00ff88; color: #00ff88; }
+        #fileInput { display: none; }
+        #fileName { font-size: 9px; color: var(--text-dim); text-align:center; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        /* VIS MODES */
+        .btn-group { display: flex; gap: 6px; flex-wrap: wrap; }
+        .mode-btn {
+            flex: 1; min-width: 60px; padding: 6px 4px;
+            background: transparent; border: 1px solid var(--border);
+            color: var(--text); cursor: pointer; border-radius: var(--radius);
+            font-family: 'Share Tech Mono', monospace; font-size: 10px; letter-spacing: 1px;
+            transition: .2s; text-align: center;
+        }
+        .mode-btn:hover, .mode-btn.active { background: var(--accent); color: #000; border-color: var(--accent); box-shadow: var(--glow); }
+        .mode-btn.active { font-weight: bold; }
+
+        /* COLOR + METALNESS */
+        .row { display: flex; align-items: center; gap: 8px; }
+        .row label { font-size: 10px; color: var(--text-dim); flex-shrink: 0; }
+        input[type="color"] {
+            width: 28px; height: 28px; border: 1px solid var(--border);
+            background: transparent; cursor: pointer; border-radius: 3px; padding: 1px;
+        }
+        input[type="range"] {
+            flex: 1; accent-color: var(--accent); height: 4px;
+            cursor: pointer;
+        }
+        .val-badge { font-size: 10px; color: var(--accent); min-width: 28px; text-align: right; }
+
+        /* SCALE + ROTATE */
+        .icon-btn-group { display: flex; gap: 6px; }
+        .icon-btn {
+            flex: 1; padding: 7px 4px;
+            background: transparent; border: 1px solid var(--border);
+            color: var(--accent); cursor: pointer; border-radius: var(--radius);
+            font-size: 14px; transition: .2s; text-align: center;
+        }
+        .icon-btn:hover { background: var(--accent); color: #000; box-shadow: var(--glow); }
+        .icon-btn.danger { border-color: var(--accent2); color: var(--accent2); }
+        .icon-btn.danger:hover { background: var(--accent2); color: #fff; box-shadow: var(--glow2); }
+
+        /* AXIS CONTROLS */
+        .axis-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
+        .axis-label { font-size: 9px; color: var(--text-dim); text-align: center; margin-bottom: 2px; }
+        .axis-pair { display: flex; flex-direction: column; gap: 4px; }
+        .axis-btn {
+            padding: 5px; background: transparent; border: 1px solid var(--border);
+            color: var(--text); cursor: pointer; border-radius: var(--radius);
+            font-size: 12px; transition: .2s; text-align: center;
+            font-family: 'Share Tech Mono', monospace;
+        }
+        .axis-btn:hover { background: var(--accent); color: #000; }
+
+        /* AUTO-ROTATE */
+        .toggle-row { display: flex; align-items: center; justify-content: space-between; }
+        .toggle-label { font-size: 10px; color: var(--text-dim); }
+        .toggle {
+            width: 40px; height: 20px; background: #1a2a2a; border: 1px solid var(--border);
+            border-radius: 10px; cursor: pointer; position: relative; transition: .2s;
+        }
+        .toggle.on { background: var(--accent); }
+        .toggle::after {
+            content: ''; position: absolute; top: 2px; left: 2px;
+            width: 14px; height: 14px; background: #000; border-radius: 50%; transition: .2s;
+        }
+        .toggle.on::after { left: 22px; background: #000; }
+
+        /* BOTTOM BUTTONS */
+        .action-btn {
+            width: 100%; padding: 9px;
+            background: transparent; border: 1px solid var(--border);
+            color: var(--accent); cursor: pointer; border-radius: var(--radius);
+            font-family: 'Share Tech Mono', monospace; font-size: 10px; letter-spacing: 1.5px;
+            transition: .2s;
+        }
+        .action-btn:hover { background: var(--accent); color: #000; box-shadow: var(--glow); }
+        .action-btn.vr { border-color: var(--accent2); color: var(--accent2); }
+        .action-btn.vr:hover { background: var(--accent2); color: #fff; box-shadow: var(--glow2); }
+
+        /* SEPARATOR */
+        .sep { border: none; border-top: 1px solid rgba(0,229,255,0.12); margin: 0; }
+
+        /* CANVAS pointer fix */
+        a-scene canvas { pointer-events: none; }
+        #scene-overlay {
+            position: fixed; inset: 0; z-index: 1;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+<!-- Hidden file input (outside A-Frame canvas) -->
+<input type="file" id="fileInput" accept=".stl">
+
+<!-- Menu toggle -->
+<button id="menuToggle" title="Mostrar/Ocultar panel">☰</button>
+
+<!-- Control panel -->
+<div id="ui-panel">
+    <div class="panel-header">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--accent)">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+        </svg>
+        <div>
+            <div class="panel-title">DRACO DESIGN</div>
+            <div class="panel-sub">STL HOLOGRAM VIEWER v3.0</div>
+        </div>
+    </div>
+
+    <div class="panel-body">
+
+        <!-- LOAD -->
+        <div>
+            <div class="section-label">▸ Archivo STL</div>
+            <button id="loadBtn" onclick="document.getElementById('fileInput').click()">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                CARGAR MODELO .STL
+            </button>
+            <div id="fileName">Sin modelo cargado</div>
+        </div>
+
+        <hr class="sep">
+
+        <!-- VISUALIZATION MODE -->
+        <div>
+            <div class="section-label">▸ Modo de visualización</div>
+            <div class="btn-group">
+                <button class="mode-btn active" onclick="setMode('hologram')" data-mode="hologram">Holograma</button>
+                <button class="mode-btn" onclick="setMode('solid')" data-mode="solid">Sólido</button>
+                <button class="mode-btn" onclick="setMode('mesh')" data-mode="mesh">Malla</button>
+                <button class="mode-btn" onclick="setMode('metal')" data-mode="metal">Metal</button>
+            </div>
+        </div>
+
+        <hr class="sep">
+
+        <!-- COLOR & MATERIAL -->
+        <div>
+            <div class="section-label">▸ Color y material</div>
+            <div class="row">
+                <label>Color</label>
+                <input type="color" id="colorPicker" value="#00e5ff">
+                <label>Metallic</label>
+                <input type="range" id="metalness" min="0" max="1" step="0.05" value="0.8">
+                <span class="val-badge" id="metalnessVal">0.8</span>
+            </div>
+            <div class="color-swatches" id="colorSwatches">
+                <div class="swatch active" style="background:#00e5ff" data-color="#00e5ff" title="Cian"></div>
+                <div class="swatch" style="background:#ff3cac" data-color="#ff3cac" title="Rosa neón"></div>
+                <div class="swatch" style="background:#39ff14" data-color="#39ff14" title="Verde neón"></div>
+                <div class="swatch" style="background:#ff6600" data-color="#ff6600" title="Naranja"></div>
+                <div class="swatch" style="background:#ffe000" data-color="#ffe000" title="Amarillo"></div>
+                <div class="swatch" style="background:#c0c0c0" data-color="#c0c0c0" title="Plata"></div>
+                <div class="swatch" style="background:#ffd700" data-color="#ffd700" title="Oro"></div>
+                <div class="swatch" style="background:#ff4444" data-color="#ff4444" title="Rojo"></div>
+                <div class="swatch" style="background:#8855ff" data-color="#8855ff" title="Violeta"></div>
+                <div class="swatch" style="background:#ffffff" data-color="#ffffff" title="Blanco"></div>
+            </div>
+            <div class="row" style="margin-top:8px">
+                <label>Rough</label>
+                <input type="range" id="roughness" min="0" max="1" step="0.05" value="0.2">
+                <span class="val-badge" id="roughnessVal">0.2</span>
+                <label>Opac.</label>
+                <input type="range" id="opacity" min="0.05" max="1" step="0.05" value="0.7">
+                <span class="val-badge" id="opacityVal">0.7</span>
+            </div>
+        </div>
+
+        <hr class="sep">
+
+        <!-- SCALE -->
+        <div>
+            <div class="section-label">▸ Escala del modelo</div>
+            <div class="icon-btn-group">
+                <button class="icon-btn" onclick="changeScale(1.25)" title="Agrandar">⊕</button>
+                <button class="icon-btn" onclick="changeScale(0.8)" title="Reducir">⊖</button>
+                <button class="icon-btn" onclick="resetScale()" title="Resetear escala">⟳</button>
+                <button class="icon-btn danger" onclick="resetAll()" title="Resetear todo">✕</button>
+            </div>
+        </div>
+
+        <hr class="sep">
+
+        <!-- ROTATE / MOVE -->
+        <div>
+            <div class="section-label">▸ Rotación manual</div>
+            <div class="axis-grid">
+                <div class="axis-pair">
+                    <div class="axis-label">EJE X</div>
+                    <button class="axis-btn" onclick="rotateModel('x', -15)">↑</button>
+                    <button class="axis-btn" onclick="rotateModel('x', 15)">↓</button>
+                </div>
+                <div class="axis-pair">
+                    <div class="axis-label">EJE Y</div>
+                    <button class="axis-btn" onclick="rotateModel('y', -15)">←</button>
+                    <button class="axis-btn" onclick="rotateModel('y', 15)">→</button>
+                </div>
+                <div class="axis-pair">
+                    <div class="axis-label">EJE Z</div>
+                    <button class="axis-btn" onclick="rotateModel('z', -15)">↺</button>
+                    <button class="axis-btn" onclick="rotateModel('z', 15)">↻</button>
+                </div>
+            </div>
+        </div>
+
+        <div>
+            <div class="section-label">▸ Posición (mover)</div>
+            <div class="axis-grid">
+                <div class="axis-pair">
+                    <div class="axis-label">ARRIBA/BAJO</div>
+                    <button class="axis-btn" onclick="moveModel('y', 0.2)">▲</button>
+                    <button class="axis-btn" onclick="moveModel('y', -0.2)">▼</button>
+                </div>
+                <div class="axis-pair">
+                    <div class="axis-label">IZQ/DER</div>
+                    <button class="axis-btn" onclick="moveModel('x', -0.2)">◀</button>
+                    <button class="axis-btn" onclick="moveModel('x', 0.2)">▶</button>
+                </div>
+                <div class="axis-pair">
+                    <div class="axis-label">PROF.</div>
+                    <button class="axis-btn" onclick="moveModel('z', -0.2)">⊙</button>
+                    <button class="axis-btn" onclick="moveModel('z', 0.2)">⊚</button>
+                </div>
+            </div>
+        </div>
+
+        <hr class="sep">
+
+        <!-- AUTO-ROTATE + THEME -->
+        <div>
+            <div class="toggle-row">
+                <span class="toggle-label">Auto-rotación Y</span>
+                <div class="toggle on" id="rotateToggle" onclick="toggleAutoRotate()"></div>
+            </div>
+            <div class="toggle-row" style="margin-top:8px">
+                <span class="toggle-label">Modo claro</span>
+                <div class="toggle" id="themeToggle" onclick="toggleTheme()"></div>
+            </div>
+        </div>
+
+        <hr class="sep">
+
+        <!-- VOICE CONTROL -->
+        <div>
+            <div class="section-label">▸ Comandos de voz</div>
+            <button id="voiceBtn" onclick="toggleVoice()">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+                <span id="voiceBtnText">ACTIVAR VOZ</span>
+            </button>
+            <div id="voiceLog">Esperando...</div>
+            <div class="voice-cmds">
+                <span>"acerca"</span> → zoom + &nbsp;|&nbsp; <span>"aleja"</span> → zoom −<br>
+                <span>"izquierda"</span> → izq &nbsp;|&nbsp; <span>"derecha"</span> → der<br>
+                <span>"sube"</span> → arriba &nbsp;|&nbsp; <span>"baja"</span> → abajo<br>
+                <span>"aumenta tamaño"</span> → más grande<br>
+                <span>"disminuye tamaño"</span> → más pequeño<br>
+                <span>"vista holográfica"</span> → modo holograma<br>
+                <span>"vista metal"</span> → modo metal<br>
+                <span>"rojo / azul / verde / oro / blanco"</span> → color
+            </div>
+        </div>
+
+        <hr class="sep">
+
+        <!-- VR -->
+        <div>
+            <button class="action-btn vr" onclick="enterVR()">
+                ◈ &nbsp;ACTIVAR MODO VR / GIROSCOPIO
+            </button>
+        </div>
+
+    </div>
+    <div id="status">SISTEMA LISTO — SIN MODELO</div>
+</div>
+
+<!-- A-Frame scene -->
+<a-scene id="mainScene"
+         vr-mode-ui="enabled: true"
+         embedded
+         style="position:fixed;inset:0;z-index:0"
+         background="color: #020608">
+
+    <!-- Grid floor -->
+    <a-entity id="floor">
+        <a-grid material="color: #00e5ff; opacity: 0.15; transparent: true" size="30" step="1"></a-grid>
+    </a-entity>
+
+    <!-- Lights -->
+    <a-light type="ambient" intensity="0.4" color="#203040"></a-light>
+    <a-light type="directional" position="2 5 3" intensity="1.0" color="#ffffff"></a-light>
+    <a-light type="point" position="-3 3 -2" intensity="0.6" color="#00e5ff"></a-light>
+    <a-light type="point" position="3 2 2" intensity="0.4" color="#ff3cac"></a-light>
+
+    <!-- Model container -->
+    <a-entity id="modelContainer" position="0 1.2 -3" rotation="0 0 0"
+              animation__rot="property: rotation; to: 0 360 0; loop: true; dur: 20000; easing: linear;">
+    </a-entity>
+
+    <a-sky id="sky" color="#010406"></a-sky>
+
+    <!-- Camera -->
+    <a-entity camera look-controls wasd-controls position="0 1.6 0">
+        <a-cursor color="#00e5ff" fuse="false" opacity="0.7" radius-inner="0.01" radius-outer="0.015"></a-cursor>
+    </a-entity>
+</a-scene>
+
+<script>
+    // ── REGISTER COMPONENT ──
+    AFRAME.registerComponent('draco-stl-model', {
+        schema: { type: 'string' },
+        init: function () { this.loader = new THREE.STLLoader(); },
+        update: function () {
+            const url = this.data;
+            if (!url) return;
+            const el = this.el;
+            this.loader.load(url, function (geometry) {
+                geometry.center();
+                const material = new THREE.MeshStandardMaterial();
+                const mesh = new THREE.Mesh(geometry, material);
+                el.setObject3D('mesh', mesh);
+                el.emit('model-loaded', { format: 'stl', model: mesh });
+            }, undefined, function (err) {
+                console.error('STL load error:', err);
+                setStatus('ERROR AL CARGAR EL MODELO');
+            });
+        }
+    });
+
+    // ── STATE ──
+    const modelContainer = document.querySelector('#modelContainer');
+    const fileInput = document.querySelector('#fileInput');
+    let currentScale = 1;
+    let currentPos = { x: 0, y: 1.2, z: -3 };
+    let currentRot = { x: 0, y: 0, z: 0 };
+    let autoRotating = true;
+    let currentMode = 'hologram';
+    let materialProps = { color: '#00e5ff', opacity: 0.7, metalness: 0.8, roughness: 0.2 };
+
+    // ── FILE LOADING (key fix: listen on fileInput directly, not inside A-Frame) ──
+    fileInput.addEventListener('change', function (e) {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        const fileURL = URL.createObjectURL(file);
+        const fname = file.name;
+
+        // Clear container
+        while (modelContainer.firstChild) {
+            modelContainer.removeChild(modelContainer.firstChild);
+        }
+
+        const entity = document.createElement('a-entity');
+        entity.setAttribute('draco-stl-model', fileURL);
+        entity.setAttribute('id', 'activeModel');
+
+        entity.addEventListener('model-loaded', () => {
+            applyMaterial();
+            setStatus('MODELO: ' + fname.toUpperCase());
+            document.getElementById('loadBtn').classList.add('loaded');
+            document.getElementById('fileName').textContent = fname;
+        });
+
+        modelContainer.appendChild(entity);
+        setStatus('CARGANDO: ' + fname);
+    });
+
+    // ── HELPERS ──
+    function getModel() { return document.querySelector('#activeModel'); }
+
+    function applyMaterial() {
+        const m = getModel();
+        if (!m) return;
+        const mat = {
+            color: materialProps.color,
+            metalness: materialProps.metalness,
+            roughness: materialProps.roughness,
+            opacity: materialProps.opacity,
+            transparent: materialProps.opacity < 1,
+            wireframe: currentMode === 'mesh'
+        };
+        m.setAttribute('material', mat);
+    }
+
+    function setStatus(msg) {
+        document.getElementById('status').textContent = msg;
+    }
+
+    // ── VIS MODES ──
+    function setMode(mode) {
+        currentMode = mode;
+        document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+
+        const presets = {
+            hologram: { opacity: 0.5, metalness: 0.9, roughness: 0.1 },
+            solid:    { opacity: 1.0, metalness: 0.1, roughness: 0.7 },
+            mesh:     { opacity: 1.0, metalness: 0.3, roughness: 0.5 },
+            metal:    { opacity: 1.0, metalness: 1.0, roughness: 0.05 }
+        };
+        const p = presets[mode];
+        materialProps.opacity = p.opacity;
+        materialProps.metalness = p.metalness;
+        materialProps.roughness = p.roughness;
+
+        document.getElementById('opacity').value = p.opacity;
+        document.getElementById('opacityVal').textContent = p.opacity.toFixed(2);
+        document.getElementById('metalness').value = p.metalness;
+        document.getElementById('metalnessVal').textContent = p.metalness.toFixed(2);
+        document.getElementById('roughness').value = p.roughness;
+        document.getElementById('roughnessVal').textContent = p.roughness.toFixed(2);
+
+        applyMaterial();
+    }
+
+    // ── COLOR SWATCHES ──
+    document.querySelectorAll('.swatch').forEach(sw => {
+        sw.addEventListener('click', () => {
+            const c = sw.dataset.color;
+            materialProps.color = c;
+            document.getElementById('colorPicker').value = c;
+            document.querySelectorAll('.swatch').forEach(s => s.classList.remove('active'));
+            sw.classList.add('active');
+            applyMaterial();
+        });
+    });
+    document.getElementById('colorPicker').addEventListener('input', e => {
+        materialProps.color = e.target.value;
+        document.querySelectorAll('.swatch').forEach(s => s.classList.remove('active'));
+        applyMaterial();
+    });
+
+    // ── VOICE CONTROL ──
+    let voiceActive = false;
+    let recognition = null;
+    const MOVE_STEP = 0.4;
+    const ZOOM_STEP = 0.5; // acercar/alejar el modelo en Z
+    const SCALE_UP = 1.25;
+    const SCALE_DOWN = 0.8;
+
+    const voiceColorMap = {
+        'rojo': '#ff4444', 'azul': '#00e5ff', 'cyan': '#00e5ff', 'cian': '#00e5ff',
+        'verde': '#39ff14', 'naranja': '#ff6600', 'amarillo': '#ffe000',
+        'rosa': '#ff3cac', 'violeta': '#8855ff', 'morado': '#8855ff',
+        'blanco': '#ffffff', 'plata': '#c0c0c0', 'gris': '#888888',
+        'oro': '#ffd700', 'dorado': '#ffd700', 'negro': '#111111'
+    };
+
+    // ── Solicitar permiso de micrófono proactivamente (necesario para VR) ──
+    function requestMicPermission() {
+        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+            navigator.mediaDevices.getUserMedia({ audio: true })
+                .then(stream => {
+                    // Permiso concedido — cerrar stream, solo necesitamos el permiso
+                    stream.getTracks().forEach(t => t.stop());
+                })
+                .catch(() => {});
+        }
+    }
+    // Solicitar permiso al cargar para que esté listo antes de entrar en VR
+    requestMicPermission();
+
+    function setupRecognition() {
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRecognition) {
+            setVoiceLog('⚠ Web Speech API no disponible en este navegador');
+            return null;
+        }
+        const r = new SpeechRecognition();
+        r.lang = 'es-ES';
+        r.continuous = true;
+        r.interimResults = false;
+        r.maxAlternatives = 3;
+
+        r.onresult = (e) => {
+            const results = e.results;
+            for (let i = e.resultIndex; i < results.length; i++) {
+                if (!results[i].isFinal) continue;
+                for (let a = 0; a < results[i].length; a++) {
+                    const transcript = results[i][a].transcript.toLowerCase().trim();
+                    setVoiceLog('🎙 "' + transcript + '"');
+                    if (processVoiceCommand(transcript)) break;
+                }
+            }
+        };
+
+        r.onerror = (e) => {
+            if (e.error === 'no-speech') return;
+            if (e.error === 'not-allowed') {
+                setVoiceLog('⚠ Permiso de micrófono denegado');
+                voiceActive = false;
+                document.getElementById('voiceBtn').classList.remove('listening');
+                document.getElementById('voiceBtnText').textContent = 'ACTIVAR VOZ';
+                return;
+            }
+            setVoiceLog('⚠ Error: ' + e.error);
+        };
+
+        r.onend = () => {
+            if (voiceActive) {
+                // Auto-restart — funciona también en modo VR
+                try { r.start(); } catch(err) { /* ya está corriendo */ }
+            }
+        };
+
+        return r;
+    }
+
+    // Escuchar eventos de VR para mantener el reconocimiento activo
+    document.querySelector('#mainScene').addEventListener('enter-vr', () => {
+        if (voiceActive && recognition) {
+            // Detener y reiniciar para mantener el contexto correcto en VR
+            try { recognition.stop(); } catch(e) {}
+            setTimeout(() => {
+                if (voiceActive) {
+                    try { recognition.start(); setVoiceLog('🔴 Voz activa en VR'); } catch(e) {}
+                }
+            }, 500);
+        }
+    });
+
+    document.querySelector('#mainScene').addEventListener('exit-vr', () => {
+        if (voiceActive && recognition) {
+            try { recognition.stop(); } catch(e) {}
+            setTimeout(() => {
+                if (voiceActive) {
+                    try { recognition.start(); setVoiceLog('🔴 Escuchando...'); } catch(e) {}
+                }
+            }, 300);
+        }
+    });
+
+    function processVoiceCommand(cmd) {
+
+        // ── ACERCAR / ALEJAR (mover modelo en Z) ──
+        if (cmd.includes('acerca') || cmd.includes('zoom in') || cmd.includes('más cerca') || cmd.includes('mas cerca')) {
+            currentPos.z += ZOOM_STEP;
+            modelContainer.setAttribute('position', `${currentPos.x} ${currentPos.y} ${currentPos.z}`);
+            setVoiceLog('🔍 Acercando'); return true;
+        }
+        if (cmd.includes('aleja') || cmd.includes('zoom out') || cmd.includes('más lejos') || cmd.includes('mas lejos')) {
+            currentPos.z -= ZOOM_STEP;
+            modelContainer.setAttribute('position', `${currentPos.x} ${currentPos.y} ${currentPos.z}`);
+            setVoiceLog('🔎 Alejando'); return true;
+        }
+
+        // ── AUMENTAR / DISMINUIR TAMAÑO ──
+        if (cmd.includes('aumenta tamaño') || cmd.includes('aumenta el tamaño') || cmd.includes('más grande') || cmd.includes('agranda')) {
+            changeScale(SCALE_UP); setVoiceLog('⊕ Tamaño +'); return true;
+        }
+        if (cmd.includes('disminuye tamaño') || cmd.includes('disminuye el tamaño') || cmd.includes('más pequeño') || cmd.includes('achica')) {
+            changeScale(SCALE_DOWN); setVoiceLog('⊖ Tamaño −'); return true;
+        }
+
+        // ── MOVIMIENTO CÁMARA (izquierda/derecha/arriba/abajo) ──
+        if (cmd.includes('izquierda') || cmd.includes('lado izquierdo')) {
+            moveCameraStrafe(-MOVE_STEP); setVoiceLog('◁ Izquierda'); return true;
+        }
+        if (cmd.includes('derecha') || cmd.includes('lado derecho')) {
+            moveCameraStrafe(MOVE_STEP); setVoiceLog('▷ Derecha'); return true;
+        }
+        if (cmd.includes('sube') || cmd.includes('arriba')) {
+            moveCameraVertical(MOVE_STEP); setVoiceLog('△ Subiendo'); return true;
+        }
+        if (cmd.includes('baja') || cmd.includes('abajo')) {
+            moveCameraVertical(-MOVE_STEP); setVoiceLog('▽ Bajando'); return true;
+        }
+
+        // ── COLORES ──
+        for (const [word, hex] of Object.entries(voiceColorMap)) {
+            if (cmd.includes(word)) {
+                materialProps.color = hex;
+                document.getElementById('colorPicker').value = hex;
+                document.querySelectorAll('.swatch').forEach(s => {
+                    s.classList.toggle('active', s.dataset.color === hex);
+                });
+                applyMaterial();
+                setVoiceLog('🎨 Color: ' + word);
+                return true;
+            }
+        }
+
+        // ── MODOS DE VISUALIZACIÓN ──
+        if (cmd.includes('vista holográfica') || cmd.includes('vista holografica') || cmd.includes('holograma') || cmd.includes('holográfico')) {
+            setMode('hologram'); setVoiceLog('✦ Vista holográfica'); return true;
+        }
+        if (cmd.includes('vista metal') || cmd.includes('modo metal') || cmd.includes('metálico') || cmd.includes('metalico')) {
+            setMode('metal'); setVoiceLog('✦ Vista metal'); return true;
+        }
+        if (cmd.includes('sólido') || cmd.includes('solido') || cmd.includes('vista sólida') || cmd.includes('vista solida')) {
+            setMode('solid'); setVoiceLog('✦ Modo sólido'); return true;
+        }
+        if (cmd.includes('malla') || cmd.includes('wireframe') || cmd.includes('vista malla')) {
+            setMode('mesh'); setVoiceLog('✦ Modo malla'); return true;
+        }
+
+        return false;
+    }
+
+    // Camera movement helpers
+    function moveCameraForward(delta) {
+        const camEl = document.querySelector('[camera]');
+        const pos = camEl.getAttribute('position');
+        const rot = camEl.getAttribute('rotation');
+        const yaw = THREE.MathUtils.degToRad(rot.y);
+        pos.x += Math.sin(yaw) * delta;
+        pos.z += Math.cos(yaw) * delta;
+        camEl.setAttribute('position', pos);
+    }
+
+    function moveCameraStrafe(delta) {
+        const camEl = document.querySelector('[camera]');
+        const pos = camEl.getAttribute('position');
+        const rot = camEl.getAttribute('rotation');
+        const yaw = THREE.MathUtils.degToRad(rot.y);
+        pos.x += Math.cos(yaw) * delta;
+        pos.z -= Math.sin(yaw) * delta;
+        camEl.setAttribute('position', pos);
+    }
+
+    function moveCameraVertical(delta) {
+        const camEl = document.querySelector('[camera]');
+        const pos = camEl.getAttribute('position');
+        pos.y += delta;
+        camEl.setAttribute('position', pos);
+    }
+
+    function setVoiceLog(msg) {
+        document.getElementById('voiceLog').textContent = msg;
+    }
+
+    function toggleVoice() {
+        if (!voiceActive) {
+            // Solicitar permiso explícito antes de iniciar — clave para que funcione en VR
+            const startRecognition = () => {
+                recognition = setupRecognition();
+                if (!recognition) return;
+                try {
+                    recognition.start();
+                    voiceActive = true;
+                    document.getElementById('voiceBtn').classList.add('listening');
+                    document.getElementById('voiceBtnText').textContent = 'DETENER VOZ';
+                    setVoiceLog('🔴 Escuchando...');
+                } catch(e) {
+                    setVoiceLog('⚠ No se pudo iniciar el micrófono');
+                }
+            };
+
+            if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+                navigator.mediaDevices.getUserMedia({ audio: true })
+                    .then(stream => {
+                        stream.getTracks().forEach(t => t.stop()); // solo necesitamos el permiso
+                        startRecognition();
+                    })
+                    .catch(() => {
+                        setVoiceLog('⚠ Permiso de micrófono denegado');
+                    });
+            } else {
+                startRecognition();
+            }
+        } else {
+            if (recognition) {
+                recognition.onend = null;
+                try { recognition.stop(); } catch(e) {}
+                recognition = null;
+            }
+            voiceActive = false;
+            document.getElementById('voiceBtn').classList.remove('listening');
+            document.getElementById('voiceBtnText').textContent = 'ACTIVAR VOZ';
+            setVoiceLog('Micrófono apagado');
+        }
+    }
+
+
+    document.getElementById('metalness').addEventListener('input', e => {
+        materialProps.metalness = parseFloat(e.target.value);
+        document.getElementById('metalnessVal').textContent = materialProps.metalness.toFixed(2);
+        applyMaterial();
+    });
+    document.getElementById('roughness').addEventListener('input', e => {
+        materialProps.roughness = parseFloat(e.target.value);
+        document.getElementById('roughnessVal').textContent = materialProps.roughness.toFixed(2);
+        applyMaterial();
+    });
+    document.getElementById('opacity').addEventListener('input', e => {
+        materialProps.opacity = parseFloat(e.target.value);
+        document.getElementById('opacityVal').textContent = materialProps.opacity.toFixed(2);
+        applyMaterial();
+    });
+
+    // ── SCALE ──
+    function changeScale(f) {
+        currentScale *= f;
+        modelContainer.setAttribute('scale', `${currentScale} ${currentScale} ${currentScale}`);
+    }
+    function resetScale() {
+        currentScale = 1;
+        modelContainer.setAttribute('scale', '1 1 1');
+    }
+    function resetAll() {
+        resetScale();
+        currentPos = { x: 0, y: 1.2, z: -3 };
+        currentRot = { x: 0, y: 0, z: 0 };
+        modelContainer.setAttribute('position', `${currentPos.x} ${currentPos.y} ${currentPos.z}`);
+        modelContainer.setAttribute('rotation', '0 0 0');
+    }
+
+    // ── ROTATION (manual, pauses auto) ──
+    function rotateModel(axis, deg) {
+        currentRot[axis] = (currentRot[axis] + deg) % 360;
+        modelContainer.setAttribute('rotation', `${currentRot.x} ${currentRot.y} ${currentRot.z}`);
+    }
+
+    // ── MOVE ──
+    function moveModel(axis, delta) {
+        currentPos[axis] += delta;
+        modelContainer.setAttribute('position', `${currentPos.x} ${currentPos.y} ${currentPos.z}`);
+    }
+
+    // ── AUTO-ROTATE TOGGLE ──
+    function toggleAutoRotate() {
+        autoRotating = !autoRotating;
+        document.getElementById('rotateToggle').classList.toggle('on', autoRotating);
+        const mc = document.querySelector('#modelContainer');
+        if (autoRotating) {
+            mc.setAttribute('animation__rot', 'property: rotation; to: 0 360 0; loop: true; dur: 20000; easing: linear;');
+        } else {
+            mc.removeAttribute('animation__rot');
+        }
+    }
+
+    // ── THEME ──
+    let lightTheme = false;
+    function toggleTheme() {
+        lightTheme = !lightTheme;
+        document.getElementById('themeToggle').classList.toggle('on', lightTheme);
+        document.body.classList.toggle('light-theme', lightTheme);
+
+        const scene = document.querySelector('#mainScene');
+        const sky = document.querySelector('#sky');
+        if (lightTheme) {
+            scene.setAttribute('background', 'color: #dde8ee');
+            sky.setAttribute('color', '#c8dde8');
+            document.querySelector('#floor a-grid').setAttribute('material', 'color: #0077aa; opacity: 0.2; transparent: true');
+        } else {
+            scene.setAttribute('background', 'color: #020608');
+            sky.setAttribute('color', '#010406');
+            document.querySelector('#floor a-grid').setAttribute('material', 'color: #00e5ff; opacity: 0.15; transparent: true');
+        }
+    }
+
+    // ── VR MODE ──
+    function enterVR() {
+        const scene = document.querySelector('#mainScene');
+        if (scene.is('vr-mode')) {
+            scene.exitVR();
+        } else {
+            scene.enterVR();
+        }
+    }
+
+    // ── MENU TOGGLE ──
+    let menuVisible = true;
+    document.getElementById('menuToggle').addEventListener('click', () => {
+        menuVisible = !menuVisible;
+        document.getElementById('ui-panel').classList.toggle('hidden', !menuVisible);
+        document.getElementById('menuToggle').textContent = menuVisible ? '☰' : '▸';
+    });
+
+    // ── FIX: Prevent A-Frame canvas from eating pointer events on UI ──
+    document.addEventListener('DOMContentLoaded', () => {
+        const canvas = document.querySelector('a-scene canvas');
+        if (canvas) canvas.style.pointerEvents = 'none';
+    });
+    // Also apply once scene is ready
+    document.querySelector('#mainScene').addEventListener('loaded', () => {
+        const canvas = document.querySelector('a-scene canvas');
+        if (canvas) canvas.style.pointerEvents = 'none';
+    });
+</script>
+</body>
+</html>
